@@ -1,9 +1,21 @@
 // Pure functions shared by the page (app.js), the build script and the tests.
 // No DOM, no network: everything here takes text in and returns plain data.
 
-/** Card image on the official card list (the page tries our own copy first). */
-export const officialImageUrl = (code) =>
-  `https://en.onepiece-cardgame.com/images/cardlist/card/${encodeURIComponent(code)}.png`;
+/** Card image on the official English ('en') or Japanese ('jp') card list. */
+export const officialImageUrl = (code, lang = 'en') =>
+  `https://${lang === 'jp' ? 'www' : 'en'}.onepiece-cardgame.com/images/cardlist/card/${encodeURIComponent(code)}.png`;
+
+/**
+ * Official images to try for a card, in order.
+ * Cards from Japanese-only sets (config.js) use only the Japanese card list: the same code can be a
+ * different card on the English site (e.g. ST21-001_p2). Others use the English image, and the
+ * Japanese one when the English site doesn't have it.
+ * @returns {{ lang: 'en'|'jp', url: string }[]}
+ */
+export function imageSources(card, japaneseSets = []) {
+  const langs = japaneseSets.includes(card.set) ? ['jp'] : ['en', 'jp'];
+  return langs.map((lang) => ({ lang, url: officialImageUrl(card.code, lang) }));
+}
 
 /**
  * RFC 4180 CSV parser (the format Google Sheets publishes): quoted fields may hold
@@ -95,6 +107,7 @@ export function parseOwned(value) {
 
 // Column → header test. Headers may carry explanations, e.g. "Cardmarket EN (média 5 + baratas)".
 const COLUMNS = {
+  number: (h) => ['#', 'n.', 'no', 'n.o', 'nº', 'n.º', 'numero', 'num', 'num.'].includes(h),
   set: (h) => h === 'set' || h === 'coleccao' || h === 'colecao',
   code: (h) => h === 'codigo' || h === 'code' || h === 'cod.',
   name: (h) => h === 'leader' || h === 'lider' || h === 'nome',
@@ -148,6 +161,7 @@ export function parseSheet(text) {
     const code = cell(row, 'code');
     if (!code) continue; // blank or trailing rows
     cards.push({
+      number: cell(row, 'number'),
       set: cell(row, 'set') || code.split('-')[0],
       code,
       name: cell(row, 'name') || code,
@@ -214,7 +228,8 @@ export function filterCards(cards, f = {}) {
       if (f.set && f.set !== 'all' && card.set !== f.set) return false;
       if (f.status === 'owned' && !card.owned) return false;
       if (f.status === 'missing' && card.owned) return false;
-      if (query && !normalizeLabel(`${card.name} ${card.code} ${card.set}`).includes(query)) return false;
+      const haystack = `${card.name} ${card.code} ${card.set}${card.number ? ` #${card.number}` : ''}`;
+      if (query && !normalizeLabel(haystack).includes(query)) return false;
       return true;
     });
 
