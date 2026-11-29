@@ -45,7 +45,7 @@ Depois disso não há mais nada a fazer: alteras a folha e a página mostra as a
 | `scripts/build.js`  | Gera `dist/`: copia os ficheiros, guarda a cópia da folha e as imagens.                 |
 
 - **Leitura da folha.** O cabeçalho é encontrado pelos nomes das colunas (hoje está na linha 6), por isso
-  as linhas de resumo por cima são ignoradas e as colunas podem mudar de ordem. Colunas usadas: Set,
+  as linhas de resumo por cima são ignoradas e as colunas podem mudar de ordem. Colunas usadas: # (numeração, opcional), Set,
   Código, Leader, Tenho, Cardmarket EN…, Cardmarket JP…, Cardmarket CN… (opcional), Preço de compra, Notas. Os totais são
   calculados pela página (não lidos das linhas 1–4). A nota “Preços Cardmarket: …” da linha 1 aparece
   por baixo dos totais.
@@ -54,7 +54,10 @@ Depois disso não há mais nada a fazer: alteras a folha e a página mostra as a
   `packages/ingest/src/mirror.ts`). Por isso o build descarrega cada imagem de
   `https://en.onepiece-cardgame.com/images/cardlist/card/{Código}.png` **uma vez** (pedido normal e
   identificado), reduz para WebP de 480 px (~60 KB em vez de ~220 KB) e publica-a com o site. As cópias
-  ficam em cache entre execuções, por isso cada imagem só é descarregada uma vez. Uma carta nova
+  ficam em cache entre execuções, por isso cada imagem só é descarregada uma vez. Se o site inglês não
+  tiver a carta, usa a imagem do site japonês (`www.onepiece-cardgame.com`). Os sets só em japonês, listados
+  em `JAPANESE_IMAGE_SETS` no [`config.js`](config.js) (hoje “BASE SHOP vol.1”), usam só o site japonês:
+  o mesmo código pode ser outra carta no site inglês (ex.: `ST21-001_p2`). Uma carta nova
   acrescentada à folha mostra a imagem oficial até ao próximo build (no máximo um dia) e, se essa
   falhar, um quadro com o código.
 

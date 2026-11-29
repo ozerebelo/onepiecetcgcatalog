@@ -24,5 +24,11 @@ export const CSV_URLS = [
   `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${SHEET_GID}`,
 ].filter(Boolean);
 
+/**
+ * Sets só em japonês (valor da coluna Set): as imagens destas cartas vêm da lista oficial japonesa,
+ * porque o mesmo código pode ser outra carta no site inglês.
+ */
+export const JAPANESE_IMAGE_SETS = ['BASE SHOP vol.1'];
+
 /** Link para abrir a folha (rodapé da página). */
 export const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit#gid=${SHEET_GID}`;

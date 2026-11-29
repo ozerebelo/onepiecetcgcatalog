@@ -1,8 +1,8 @@
-import { CSV_URLS, SHEET_URL } from './config.js';
+import { CSV_URLS, JAPANESE_IMAGE_SETS, SHEET_URL } from './config.js';
 import {
   cardmarketSearchUrl,
   filterCards,
-  officialImageUrl,
+  imageSources,
   parseSheet,
   setsOf,
   summarize,
@@ -53,22 +53,25 @@ async function loadImageIndex() {
   }
 }
 
-const imageUrl = (code) => (state.images.has(code) ? `img/${encodeURIComponent(code)}.webp` : officialImageUrl(code));
-
-/** Our copy → official image → a labelled empty frame. */
-function setImage(img, code) {
-  img.src = imageUrl(code);
+/** Our copy → official image(s) → a labelled empty frame. */
+function setImage(img, card) {
+  const urls = imageSources(card, JAPANESE_IMAGE_SETS).map((s) => s.url);
+  if (state.images.has(card.code)) urls.unshift(`img/${encodeURIComponent(card.code)}.webp`);
+  let next = 0;
   img.onerror = () => {
-    const official = officialImageUrl(code);
-    if (img.src !== official) {
-      img.src = official;
+    if (next < urls.length) {
+      img.src = urls[next++];
     } else {
       img.onerror = null;
       img.parentElement.classList.add('card__art--empty');
-      img.parentElement.dataset.code = code;
+      img.parentElement.dataset.code = card.code;
     }
   };
+  img.src = urls[next++];
 }
+
+/** "#12 · OP01-001_p1 · OP-01" (the number only when the sheet has one). */
+const codeLine = (card) => [card.number ? `#${card.number}` : '', card.code, card.set].filter(Boolean).join(' · ');
 
 // ── URL state (so a filtered view can be bookmarked/shared) ─────
 
@@ -184,9 +187,9 @@ function renderGrid() {
     li.dataset.code = card.code;
     const img = li.querySelector('img');
     img.alt = `${card.name} (${card.code})`;
-    setImage(img, card.code);
+    setImage(img, card);
     li.querySelector('.card__name').textContent = card.name;
-    li.querySelector('.card__code').textContent = `${card.code} · ${card.set}`;
+    li.querySelector('.card__code').textContent = codeLine(card);
     li.querySelector('[data-field="en"]').textContent = money(card.priceEn);
     li.querySelector('[data-field="jp"]').textContent = money(card.priceJp);
     if (card.priceCn != null) {
@@ -248,16 +251,16 @@ function openDetail(code) {
   img.width = 480;
   img.height = 670;
   art.append(img);
-  setImage(img, card.code);
+  setImage(img, card);
 
   const info = document.createElement('div');
   info.className = 'detail__info';
   const h2 = document.createElement('h2');
   h2.id = 'detail-name';
   h2.textContent = card.name;
-  const codeLine = document.createElement('p');
-  codeLine.className = 'detail__code';
-  codeLine.textContent = `${card.code} · ${card.set}`;
+  const codeText = document.createElement('p');
+  codeText.className = 'detail__code';
+  codeText.textContent = codeLine(card);
   const status = document.createElement('span');
   status.className = `detail__status${card.owned ? ' detail__status--owned' : ''}`;
   status.textContent = card.owned ? '✓ Tenho' : 'Falta';
@@ -288,7 +291,7 @@ function openDetail(code) {
   link.textContent = 'Procurar no Cardmarket ↗';
   actions.append(link);
 
-  info.append(h2, codeLine, status, facts, actions);
+  info.append(h2, codeText, status, facts, actions);
   body.append(art, info);
   $('#detail').showModal();
 }

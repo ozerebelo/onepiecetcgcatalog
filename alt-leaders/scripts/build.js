@@ -2,6 +2,7 @@
 //
 //   node scripts/build.js              fetch the sheet + copy card images
 //   node scripts/build.js --offline    use data/alt-leaders.csv, no images (quick local check)
+//   node scripts/build.js --csv f.csv  use that CSV instead of the sheet (local tests)
 //
 // 1. Copies the static files (index.html, app.js, …).
 // 2. Fetches the published CSV; on success it becomes the page's fallback copy
@@ -16,8 +17,8 @@ import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promi
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CSV_URLS } from '../config.js';
-import { officialImageUrl, parseSheet } from '../lib.js';
+import { CSV_URLS, JAPANESE_IMAGE_SETS } from '../config.js';
+import { imageSources, parseSheet } from '../lib.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'dist');
@@ -28,6 +29,8 @@ const IMAGE_QUALITY = 75;
 const USER_AGENT = 'Yonko-alt-leaders/1.0 (+https://github.com/ozerebelo/onepiecetcgcatalog)';
 
 const offline = process.argv.includes('--offline');
+const csvArg = process.argv.indexOf('--csv');
+const localCsv = csvArg === -1 ? null : process.argv[csvArg + 1];
 const log = (msg) => console.log(msg);
 const warn = (msg) => console.log(process.env.GITHUB_ACTIONS ? `::warning::${msg}` : `aviso: ${msg}`);
 
@@ -43,6 +46,10 @@ async function fetchWithTimeout(url, init = {}, ms = 30_000) {
 
 async function loadSheet() {
   const snapshotPath = join(ROOT, 'data', 'alt-leaders.csv');
+  if (localCsv) {
+    const text = await readFile(localCsv, 'utf8');
+    return { text, cards: parseSheet(text).cards };
+  }
   if (!offline) {
     for (const url of CSV_URLS) {
       try {
@@ -63,8 +70,8 @@ async function loadSheet() {
   return { text, cards: parseSheet(text).cards };
 }
 
-// Size and quality are in the name, so changing them re-encodes instead of reusing old copies.
-const cacheFile = (code) => join(CACHE, `${code}.w${IMAGE_WIDTH}q${IMAGE_QUALITY}.webp`);
+// Source language, size and quality are in the name, so changing any of them makes a new copy.
+const cacheFile = (code, lang) => join(CACHE, `${code}.${lang}.w${IMAGE_WIDTH}q${IMAGE_QUALITY}.webp`);
 
 async function exists(path) {
   try {
@@ -83,39 +90,54 @@ async function copyImages(cards) {
     return [];
   }
   await mkdir(CACHE, { recursive: true });
-  const codes = [...new Set(cards.map((c) => c.code))].filter((code) => /^[A-Za-z0-9_-]+$/.test(code));
-  const done = [];
+  // One entry per code (the first row wins), skipping codes that aren't safe file names.
+  const byCode = new Map();
+  for (const card of cards) {
+    if (/^[A-Za-z0-9_-]+$/.test(card.code) && !byCode.has(card.code)) byCode.set(card.code, card);
+  }
+  const done = new Map(); // code → cached file
   let downloaded = 0;
   const failed = [];
 
-  const queue = [...codes];
-  async function worker() {
-    for (let code = queue.shift(); code; code = queue.shift()) {
-      const file = cacheFile(code);
-      if (!(await exists(file))) {
-        try {
-          const res = await fetchWithTimeout(officialImageUrl(code));
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          if (!(res.headers.get('content-type') ?? '').startsWith('image/')) throw new Error('não é uma imagem');
-          const png = Buffer.from(await res.arrayBuffer());
-          const webp = await sharp(png).resize({ width: IMAGE_WIDTH, withoutEnlargement: true }).webp({ quality: IMAGE_QUALITY }).toBuffer();
-          await writeFile(file, webp);
-          downloaded++;
-        } catch (err) {
-          failed.push(`${code} (${err.message})`);
-          continue;
-        }
+  /** First official source that has the image (cached copies count), or throws. */
+  async function copyOf(card) {
+    const errors = [];
+    for (const { lang, url } of imageSources(card, JAPANESE_IMAGE_SETS)) {
+      const file = cacheFile(card.code, lang);
+      if (await exists(file)) return file;
+      try {
+        const res = await fetchWithTimeout(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!(res.headers.get('content-type') ?? '').startsWith('image/')) throw new Error('não é uma imagem');
+        const png = Buffer.from(await res.arrayBuffer());
+        const webp = await sharp(png).resize({ width: IMAGE_WIDTH, withoutEnlargement: true }).webp({ quality: IMAGE_QUALITY }).toBuffer();
+        await writeFile(file, webp);
+        downloaded++;
+        return file;
+      } catch (err) {
+        errors.push(`${lang}: ${err.message}`);
       }
-      done.push(code);
+    }
+    throw new Error(errors.join('; '));
+  }
+
+  const queue = [...byCode.values()];
+  async function worker() {
+    for (let card = queue.shift(); card; card = queue.shift()) {
+      try {
+        done.set(card.code, await copyOf(card));
+      } catch (err) {
+        failed.push(`${card.code} (${err.message})`);
+      }
     }
   }
   await Promise.all(Array.from({ length: 4 }, worker));
 
   await mkdir(join(DIST, 'img'), { recursive: true });
-  for (const code of done) await cp(cacheFile(code), join(DIST, 'img', `${code}.webp`));
-  log(`Imagens: ${done.length}/${codes.length} (${downloaded} novas).`);
+  for (const [code, file] of done) await cp(file, join(DIST, 'img', `${code}.webp`));
+  log(`Imagens: ${done.size}/${byCode.size} (${downloaded} novas).`);
   if (failed.length) warn(`Imagens que falharam (a página usa o endereço oficial): ${failed.join(', ')}`);
-  return done.sort();
+  return [...done.keys()].sort();
 }
 
 async function main() {

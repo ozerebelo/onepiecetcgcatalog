@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 import {
   filterCards,
+  imageSources,
   parseCsv,
   parseEuro,
   parseOwned,
@@ -53,6 +54,7 @@ test('parseSheet finds the header below the summary rows and reads every card', 
   assert.equal(cards.length, 67);
   assert.match(priceNote, /^Preços Cardmarket: média das 5 ofertas mais baratas/);
   assert.deepEqual(cards[0], {
+    number: '',
     set: 'OP-01',
     code: 'OP01-001_p1',
     name: 'Roronoa Zoro',
@@ -147,4 +149,38 @@ test('reads the Chinese price column when the sheet has it (only some cards pric
   assert.deepEqual([s.valueCn, s.ownedCn, s.missingCn, s.pricedCn], [30, 20, 10, 2]);
   assert.deepEqual(filterCards(cards, { sort: 'price-cn' }).map((c) => c.code), ['OP01-001_p1', 'OP02-001_p1', 'OP09-042_p1']);
   assert.equal(parseSheet(snapshot).hasCn, false);
+});
+
+test('reads the # column (numbering) and lets the search find "#12"', () => {
+  const csv = [
+    ',Tenho,7 de 73',
+    '#,Set,Código,Leader,Tenho,Cardmarket EN (média 5 + baratas),Cardmarket JP (média 5 + baratas),Cardmarket CN (média 5 + baratas),Preço de compra,Notas,Imagem',
+    '1,OP-01,OP01-001_p1,Roronoa Zoro,TRUE,"563,99 €","139,35 €","61,35 €","63,60 €",Chinês,',
+    '12,OP-02,OP02-026_p1,Sanji,FALSE,"99,59 €","23,34 €","25,26 €",,,',
+    '68,BASE SHOP vol.1,ST21-001_p2,Monkey.D.Luffy,FALSE,,,,,"BASE SHOP Limited Card Collection vol.1, só em japonês",',
+  ].join('\n');
+  const { cards } = parseSheet(csv);
+  assert.deepEqual(cards.map((c) => [c.number, c.set, c.code]), [
+    ['1', 'OP-01', 'OP01-001_p1'],
+    ['12', 'OP-02', 'OP02-026_p1'],
+    ['68', 'BASE SHOP vol.1', 'ST21-001_p2'],
+  ]);
+  assert.equal(cards[0].paid, 63.6, 'columns after the new first column still line up');
+  assert.equal(cards[2].priceEn, null);
+  assert.equal(summarize(cards).total, 3);
+  assert.deepEqual(filterCards(cards, { query: '#12' }).map((c) => c.name), ['Sanji']);
+  assert.deepEqual(filterCards(cards, { query: '#1' }).map((c) => c.number), ['1', '12']);
+  assert.deepEqual(filterCards(cards, { set: 'BASE SHOP vol.1' }).map((c) => c.number), ['68']);
+});
+
+test('imageSources: English first with Japanese fallback; Japanese-only sets use the Japanese list only', () => {
+  const jpSets = ['BASE SHOP vol.1'];
+  assert.deepEqual(imageSources({ code: 'OP01-001_p1', set: 'OP-01' }, jpSets), [
+    { lang: 'en', url: 'https://en.onepiece-cardgame.com/images/cardlist/card/OP01-001_p1.png' },
+    { lang: 'jp', url: 'https://www.onepiece-cardgame.com/images/cardlist/card/OP01-001_p1.png' },
+  ]);
+  // ST21-001_p2 is a different Luffy on the English site.
+  assert.deepEqual(imageSources({ code: 'ST21-001_p2', set: 'BASE SHOP vol.1' }, jpSets), [
+    { lang: 'jp', url: 'https://www.onepiece-cardgame.com/images/cardlist/card/ST21-001_p2.png' },
+  ]);
 });
