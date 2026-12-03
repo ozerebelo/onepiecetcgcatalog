@@ -1,13 +1,14 @@
 // Builds the GitHub Pages site into alt-leaders/dist.
 //
-//   node scripts/build.js              fetch the sheet + copy card images
-//   node scripts/build.js --offline    use data/alt-leaders.csv, no images (quick local check)
-//   node scripts/build.js --csv f.csv  use that CSV instead of the sheet (local tests)
+//   node scripts/build.js                  fetch every collection's sheet tab + copy card images
+//   node scripts/build.js --offline        use the copies in data/<id>.csv, no images (quick check)
+//   node scripts/build.js --csv-dir <dir>  use <dir>/<id>.csv instead of the sheet (local tests)
 //
 // 1. Copies the static files (index.html, app.js, …).
-// 2. Fetches the published CSV; on success it becomes the page's fallback copy
-//    (dist/data/alt-leaders.csv), so the site still shows recent data if Google is unreachable.
-// 3. Copies each card's official image once, resized to WebP, into dist/img/.
+// 2. For each collection in config.js, fetches its sheet tab as CSV; on success it becomes the
+//    page's fallback copy (dist/data/<id>.csv), so the site still shows recent data if Google is
+//    unreachable.
+// 3. Copies each card's official image once, resized to WebP, into dist/img/ (all collections).
 //    Why: the official card-list site refuses images embedded on other websites
 //    (see packages/ingest/src/mirror.ts). Downloads are ordinary, identified requests,
 //    cached between runs in .cache/img, so each image is fetched only once.
@@ -17,7 +18,7 @@ import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promi
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CSV_URLS, JAPANESE_IMAGE_SETS } from '../config.js';
+import { COLLECTIONS, csvUrls, JAPANESE_IMAGE_SETS } from '../config.js';
 import { imageSources, parseSheet } from '../lib.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,8 +30,8 @@ const IMAGE_QUALITY = 75;
 const USER_AGENT = 'Yonko-alt-leaders/1.0 (+https://github.com/ozerebelo/onepiecetcgcatalog)';
 
 const offline = process.argv.includes('--offline');
-const csvArg = process.argv.indexOf('--csv');
-const localCsv = csvArg === -1 ? null : process.argv[csvArg + 1];
+const csvDirArg = process.argv.indexOf('--csv-dir');
+const localCsvDir = csvDirArg === -1 ? null : process.argv[csvDirArg + 1];
 const log = (msg) => console.log(msg);
 const warn = (msg) => console.log(process.env.GITHUB_ACTIONS ? `::warning::${msg}` : `aviso: ${msg}`);
 
@@ -44,27 +45,27 @@ async function fetchWithTimeout(url, init = {}, ms = 30_000) {
   }
 }
 
-async function loadSheet() {
-  const snapshotPath = join(ROOT, 'data', 'alt-leaders.csv');
-  if (localCsv) {
-    const text = await readFile(localCsv, 'utf8');
+async function loadSheet(collection) {
+  const snapshotPath = join(ROOT, 'data', `${collection.id}.csv`);
+  if (localCsvDir) {
+    const text = await readFile(join(localCsvDir, `${collection.id}.csv`), 'utf8');
     return { text, cards: parseSheet(text).cards };
   }
   if (!offline) {
-    for (const url of CSV_URLS) {
+    for (const url of csvUrls(collection)) {
       try {
         const res = await fetchWithTimeout(url);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const text = await res.text();
         const { cards } = parseSheet(text); // throws if it is not the sheet (e.g. a sign-in page)
         if (cards.length === 0) throw new Error('a folha não tem cartas');
-        log(`Folha lida em ${url}: ${cards.length} cartas.`);
+        log(`${collection.title}: folha lida em ${url}: ${cards.length} cartas.`);
         return { text, cards };
       } catch (err) {
-        log(`Folha indisponível em ${url} (${err.message}).`);
+        log(`${collection.title}: folha indisponível em ${url} (${err.message}).`);
       }
     }
-    warn('Não consegui ler a folha; uso a cópia em data/alt-leaders.csv.');
+    warn(`${collection.title}: não consegui ler a folha; uso a cópia em data/${collection.id}.csv.`);
   }
   const text = await readFile(snapshotPath, 'utf8');
   return { text, cards: parseSheet(text).cards };
@@ -145,8 +146,12 @@ async function main() {
   await mkdir(join(DIST, 'data'), { recursive: true });
   for (const file of STATIC) await cp(join(ROOT, file), join(DIST, file));
 
-  const { text, cards } = await loadSheet();
-  await writeFile(join(DIST, 'data', 'alt-leaders.csv'), text);
+  const cards = [];
+  for (const collection of COLLECTIONS) {
+    const sheet = await loadSheet(collection);
+    await writeFile(join(DIST, 'data', `${collection.id}.csv`), sheet.text);
+    cards.push(...sheet.cards);
+  }
 
   const images = offline || process.argv.includes('--no-images') ? [] : await copyImages(cards);
   await mkdir(join(DIST, 'img'), { recursive: true });

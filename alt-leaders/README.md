@@ -15,6 +15,16 @@ Google Sheet **“Alt Leaders”**. Publicada no GitHub Pages em
 - Clicar numa carta abre o detalhe (imagem grande, preços, preço de compra, notas, link de pesquisa no
   Cardmarket).
 
+## Coleções (um tab por separador da folha)
+
+O site tem um tab por coleção, cada uma lida do seu separador da folha: hoje **Alt Leaders** (gid 0,
+abre por omissão) e **Akira Egawa** (gid 2, `?colecao=akira-egawa`). Cada coleção tem o seu progresso,
+totais, filtros e grelha. O bloco CN só aparece se o separador tiver a coluna “Cardmarket CN”.
+
+Para acrescentar outro separador: junta-o a `COLLECTIONS` no [`config.js`](config.js) (`id`, `title`,
+`gid`, `description`) e guarda uma cópia inicial em `data/<id>.csv` (exportação CSV do separador). O
+separador precisa de um cabeçalho com Código, Leader ou Carta, e Tenho; as outras colunas são opcionais.
+
 ## Pôr a funcionar (uma vez)
 
 1. **Acesso à folha.** A folha já está partilhada com “qualquer pessoa com o link pode ver”, e a página
@@ -67,7 +77,7 @@ Depois disso não há mais nada a fazer: alteras a folha e a página mostra as a
 cd alt-leaders
 node --test                      # testes
 node scripts/build.js            # gera dist/ (precisa de rede; sharp vem de `pnpm install` na raiz)
-node scripts/build.js --offline  # sem rede: usa data/alt-leaders.csv e as imagens oficiais
+node scripts/build.js --offline  # sem rede: usa data/<id>.csv e as imagens oficiais
 python3 -m http.server -d dist 8000
 ```
 
