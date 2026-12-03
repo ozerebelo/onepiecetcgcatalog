@@ -1,4 +1,4 @@
-import { CSV_URLS, JAPANESE_IMAGE_SETS, SHEET_URL } from './config.js';
+import { COLLECTIONS, csvUrls, JAPANESE_IMAGE_SETS, sheetUrl } from './config.js';
 import {
   cardmarketSearchUrl,
   filterCards,
@@ -15,6 +15,10 @@ const percent = new Intl.NumberFormat('pt-PT', { style: 'percent', maximumFracti
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 const STATUS_PARAM = { owned: 'tenho', missing: 'faltam' };
+/** The sheet tab shown on this page (?colecao=…; the first one by default). */
+const collection =
+  COLLECTIONS.find((c) => c.id === new URLSearchParams(location.search).get('colecao')) ?? COLLECTIONS[0];
+
 const state = { cards: [], hasCn: false, images: new Set(), set: 'all', status: 'all', query: '', sort: 'sheet' };
 
 // ── Data ──────────────────────────────────────────────
@@ -34,14 +38,14 @@ async function fetchText(url, ms = 12_000) {
 /** Live sheet first; the copy saved with the site (refreshed on every deploy) if that fails. */
 async function loadData() {
   const override = new URLSearchParams(location.search).get('csv');
-  for (const url of override ? [override] : CSV_URLS) {
+  for (const url of override ? [override] : csvUrls(collection)) {
     try {
       return { ...parseSheet(await fetchText(url)), live: true };
     } catch (err) {
       console.warn(`Folha indisponível em ${url}:`, err);
     }
   }
-  return { ...parseSheet(await fetchText('data/alt-leaders.csv')), live: false };
+  return { ...parseSheet(await fetchText(`data/${collection.id}.csv`)), live: false };
 }
 
 /** Codes whose image the build copied into img/ (missing locally → empty list). */
@@ -344,8 +348,27 @@ function bindEvents() {
 
 // ── Start ─────────────────────────────────────────────
 
+/** Tabs for the collections, title and description of this one. */
+function renderCollectionNav() {
+  const nav = $('#collections');
+  nav.hidden = COLLECTIONS.length < 2;
+  nav.replaceChildren(
+    ...COLLECTIONS.map((c, i) => {
+      const a = document.createElement('a');
+      a.href = i === 0 ? location.pathname : `?colecao=${encodeURIComponent(c.id)}`;
+      a.textContent = c.title;
+      if (c === collection) a.setAttribute('aria-current', 'page');
+      return a;
+    }),
+  );
+  $('#title').textContent = collection.title;
+  $('#kicker').textContent = collection.description;
+  document.title = `${collection.title} · One Piece TCG`;
+  $('#sheet-link').href = sheetUrl(collection);
+}
+
 async function main() {
-  $('#sheet-link').href = SHEET_URL;
+  renderCollectionNav();
   readUrl();
   renderSkeleton();
   bindEvents();

@@ -110,7 +110,7 @@ const COLUMNS = {
   number: (h) => ['#', 'n.', 'no', 'n.o', 'nº', 'n.º', 'numero', 'num', 'num.'].includes(h),
   set: (h) => h === 'set' || h === 'coleccao' || h === 'colecao',
   code: (h) => h === 'codigo' || h === 'code' || h === 'cod.',
-  name: (h) => h === 'leader' || h === 'lider' || h === 'nome',
+  name: (h) => ['leader', 'lider', 'nome', 'carta', 'card'].includes(h),
   owned: (h) => h === 'tenho',
   priceEn: (h) => /^cardmarket en\b/.test(h),
   priceJp: (h) => /^cardmarket (jp|ja)\b/.test(h),
@@ -152,7 +152,8 @@ export function parseSheet(text) {
   // A note about how prices are collected sits above the header ("Preços Cardmarket: …").
   let priceNote = null;
   for (const row of rows.slice(0, header.row)) {
-    const note = row.find((c) => normalizeLabel(c).startsWith('precos cardmarket'));
+    // "Preços Cardmarket: …", possibly after a sentence about the collection.
+    const note = row.find((c) => normalizeLabel(c).includes('precos cardmarket'));
     if (note) priceNote = note.trim();
   }
 

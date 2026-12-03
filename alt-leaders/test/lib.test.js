@@ -184,3 +184,30 @@ test('imageSources: English first with Japanese fallback; Japanese-only sets use
     { lang: 'jp', url: 'https://www.onepiece-cardgame.com/images/cardlist/card/ST21-001_p2.png' },
   ]);
 });
+
+test('reads a collection tab whose name column is "Carta" and whose note starts with another sentence', () => {
+  const text = readFileSync(new URL('../data/akira-egawa.csv', import.meta.url), 'utf8');
+  const { cards, priceNote, hasCn } = parseSheet(text);
+  assert.equal(cards.length, 22);
+  assert.equal(hasCn, false);
+  assert.match(priceNote, /^Cartas ilustradas por Akira Egawa .* Preços Cardmarket:/);
+  assert.deepEqual(
+    [cards[0].number, cards[0].code, cards[0].name, cards[0].priceEn],
+    ['1', 'OP17-119_p1', 'Loki', 20.38],
+  );
+  const promo = cards.at(-1);
+  assert.deepEqual([promo.set, promo.code, promo.priceEn, promo.priceJp], ['Promo', 'ST21-015_p2', 59.99, null]);
+  const s = summarize(cards);
+  assert.deepEqual([s.total, s.owned, s.valueEn, s.valueJp, s.paid, s.unpricedJp], [22, 0, 571.68, 218.7, 0, 1]);
+});
+
+test('config: one CSV address list and one fallback copy per collection', async () => {
+  const { COLLECTIONS, csvUrls } = await import('../config.js');
+  const ids = COLLECTIONS.map((c) => c.id);
+  assert.deepEqual(ids, ['alt-leaders', 'akira-egawa']);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const c of COLLECTIONS) {
+    readFileSync(new URL(`../data/${c.id}.csv`, import.meta.url), 'utf8'); // copy exists
+    assert.ok(csvUrls(c).every((u) => u.includes(`gid=${c.gid}`)), c.id);
+  }
+});
